@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" typeLanguage="http://www.w3.org/2001/XMLSchema" expressionLanguage="http://www.w3.org/1999/XPath" targetNamespace="http://www.flowable.org/processdef">
+  <process id="offboard" name="offboard" isExecutable="true">
+    <startEvent id="sid-start"/>
+    <userTask id="sid-offboardInitiatorTask" name="Offboard Initiator Task" flowable:candidateGroups="OFFBOARD_INITIATOR"/>
+    <sequenceFlow id="sid-346c7abe-80f5-41d8-8490-795348054784" sourceRef="sid-start" targetRef="sid-offboardInitiatorTask"/>
+    <exclusiveGateway id="sid-approvalCheck" name="Select Approval" default="sid-169f6a13-e696-4d4b-b9d7-639c146b92fe"/>
+    <sequenceFlow id="sid-d8153a7b-11b2-4cb2-94e0-569f1919591e" sourceRef="sid-offboardInitiatorTask" targetRef="sid-approvalCheck"/>
+    <userTask id="sid-collateralApprover" name="Collateral Approver Task" flowable:candidateGroups="COLLATERAL_APPROVER"/>
+    <userTask id="sid-marginApprover" name="Margin Approver Task" flowable:candidateGroups="MARGIN_APPROVER"/>
+    <sequenceFlow id="sid-toCollateral" sourceRef="sid-approvalCheck" targetRef="sid-collateralApprover">
+      <conditionExpression xsi:type="tFormalExpression">${isCollateralEligible}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-toMargin" sourceRef="sid-approvalCheck" targetRef="sid-marginApprover">
+      <conditionExpression xsi:type="tFormalExpression">${isMarginEligible}</conditionExpression>
+    </sequenceFlow>
+    <serviceTask id="sid-offboardingMaker" flowable:exclusive="true" name="Offboarding Maker" flowable:class="np.pangait.offboarding.delegate.OffboardingMakerDelegate"/>
+    <inclusiveGateway id="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36"/>
+    <sequenceFlow id="sid-292d06e4-64b6-485e-bfd8-1fb3f56a35bc" sourceRef="sid-collateralApprover" targetRef="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36"/>
+    <sequenceFlow id="sid-169f6a13-e696-4d4b-b9d7-639c146b92fe" sourceRef="sid-approvalCheck" targetRef="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36">
+      <conditionExpression xsi:type="tFormalExpression"/>
+    </sequenceFlow>
+    <sequenceFlow id="sid-3c118bf6-7e90-41a9-8b91-e3ebe6593ed6" sourceRef="sid-marginApprover" targetRef="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36"/>
+    <sequenceFlow id="sid-ea9e8596-14e9-4dfd-ac2d-66aa71e96907" sourceRef="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36" targetRef="sid-makerRequiredCheck">
+      <conditionExpression xsi:type="tFormalExpression"/>
+    </sequenceFlow>
+    <exclusiveGateway id="sid-balanceResult" default="sid-bcaf92e3-fff0-403e-8baa-46ac159b6cff"/>
+    <sequenceFlow id="sid-cc2ec838-f997-4911-94a1-d8c7ee2726f7" sourceRef="sid-offboardingMaker" targetRef="sid-balanceResult"/>
+    <inclusiveGateway id="sid-0f0f3a34-d58c-4425-875f-d375bb32e923"/>
+    <sequenceFlow id="sid-toCheckerPath" sourceRef="sid-balanceResult" targetRef="sid-0f0f3a34-d58c-4425-875f-d375bb32e923">
+      <conditionExpression xsi:type="tFormalExpression">${isBalanceClear}</conditionExpression>
+    </sequenceFlow>
+    <intermediateCatchEvent id="sid-waitTimer" name="Wait for retry timer">
+      <timerEventDefinition>
+        <timeDuration>PT1M</timeDuration>
+      </timerEventDefinition>
+    </intermediateCatchEvent>
+    <sequenceFlow id="sid-bcaf92e3-fff0-403e-8baa-46ac159b6cff" sourceRef="sid-balanceResult" targetRef="sid-waitTimer">
+      <conditionExpression xsi:type="tFormalExpression"/>
+    </sequenceFlow>
+    <serviceTask id="sid-offboardRetry" flowable:exclusive="true" name="Offboard Retry" flowable:class="np.pangait.offboarding.delegate.OffboardingMakerDelegate"/>
+    <sequenceFlow id="sid-78863adf-d900-4f00-bb1b-f67453234f34" sourceRef="sid-waitTimer" targetRef="sid-offboardRetry"/>
+    <exclusiveGateway id="sid-retryResult"/>
+    <sequenceFlow id="sid-ec8ccc35-eade-428f-a081-7589ee68ff1d" sourceRef="sid-offboardRetry" targetRef="sid-retryResult"/>
+    <sequenceFlow id="sid-204fb498-3c65-4f1c-ad8e-5ccaec494751" sourceRef="sid-retryResult" targetRef="sid-0f0f3a34-d58c-4425-875f-d375bb32e923">
+      <conditionExpression xsi:type="tFormalExpression">${isBalanceClear}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-toRetryAfterRetry" sourceRef="sid-retryResult" targetRef="sid-waitTimer">
+      <conditionExpression xsi:type="tFormalExpression">${!isBalanceClear &amp;&amp; retryCount &lt; 3}</conditionExpression>
+    </sequenceFlow>
+    <exclusiveGateway id="sid-previousTaskCheck"/>
+    <sequenceFlow id="sid-toPreviousTaskDecider" sourceRef="sid-retryResult" targetRef="sid-previousTaskCheck">
+      <conditionExpression xsi:type="tFormalExpression">${!isBalanceClear &amp;&amp; retryCount &gt;=3}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-0cd5a2fd-80cf-4bab-ac1e-1d39a8bc8083" sourceRef="sid-previousTaskCheck" targetRef="sid-offboardInitiatorTask">
+      <conditionExpression xsi:type="tFormalExpression">${previousTask=="sid-offboardInitiatorTask"}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-e9221773-aef7-4eac-8016-16ad25f2e2bf" sourceRef="sid-previousTaskCheck" targetRef="sid-marginApprover">
+      <conditionExpression xsi:type="tFormalExpression">${previousTask=="sid-marginApprover"}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-10c16f3a-cff2-4fd9-a26c-5688df1fc964" sourceRef="sid-previousTaskCheck" targetRef="sid-collateralApprover">
+      <conditionExpression xsi:type="tFormalExpression">${previousTask=="sid-collateralApprover"}</conditionExpression>
+    </sequenceFlow>
+    <userTask id="sid-offboardingChecker" name="Offboarding Checker Task" flowable:candidateGroups="OFFBOARDING_CHECKER"/>
+    <sequenceFlow id="sid-toOffboardingChecker" sourceRef="sid-0f0f3a34-d58c-4425-875f-d375bb32e923" targetRef="sid-offboardingChecker">
+      <conditionExpression xsi:type="tFormalExpression"/>
+    </sequenceFlow>
+    <endEvent id="sid-end"/>
+    <sequenceFlow id="sid-1b1bb9cb-2376-4d52-9055-44f75e1f26f9" sourceRef="sid-offboardingChecker" targetRef="sid-end"/>
+    <exclusiveGateway id="sid-makerRequiredCheck" default="sid-023789c0-fffc-4ee9-aae1-b93b6d8b91c9"/>
+    <sequenceFlow id="sid-3dd6c754-701e-412b-bb14-2f8b01f9e961" sourceRef="sid-makerRequiredCheck" targetRef="sid-0f0f3a34-d58c-4425-875f-d375bb32e923">
+      <conditionExpression xsi:type="tFormalExpression">${!isMakerRequired}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="sid-023789c0-fffc-4ee9-aae1-b93b6d8b91c9" sourceRef="sid-makerRequiredCheck" targetRef="sid-offboardingMaker">
+      <conditionExpression xsi:type="tFormalExpression"/>
+    </sequenceFlow>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_offboard">
+    <bpmndi:BPMNPlane bpmnElement="offboard" id="BPMNPlane_offboard">
+      <bpmndi:BPMNShape id="shape-68fa18c7-9978-422d-92e9-6c64326ad4e6" bpmnElement="sid-start">
+        <omgdc:Bounds x="-140.0" y="85.0" width="30.0" height="30.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape-295bede5-4b00-4ef7-98ea-4e37f81b3b1c" bpmnElement="sid-offboardInitiatorTask">
+        <omgdc:Bounds x="-60.0" y="60.0" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-e2b65b8a-b099-4693-8cf3-6c5a362984b6" bpmnElement="sid-346c7abe-80f5-41d8-8490-795348054784">
+        <omgdi:waypoint x="-110.0" y="100.0"/>
+        <omgdi:waypoint x="-60.0" y="100.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-d6853c85-5d06-4394-a0a6-1f5d63eafec1" bpmnElement="sid-approvalCheck">
+        <omgdc:Bounds x="105.0" y="80.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-ff09420f-328b-46b0-bdf0-15acfc45e848" bpmnElement="sid-d8153a7b-11b2-4cb2-94e0-569f1919591e">
+        <omgdi:waypoint x="40.0" y="100.0"/>
+        <omgdi:waypoint x="105.0" y="100.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-28fbb620-f614-477f-a634-686f4807f11e" bpmnElement="sid-collateralApprover">
+        <omgdc:Bounds x="195.0" y="0.0" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape-6d0a9e14-c030-45d3-abb9-6147e7a348a1" bpmnElement="sid-marginApprover">
+        <omgdc:Bounds x="205.0" y="125.0" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-c0fe63cd-bc42-44fd-a72a-ee9c6efc561d" bpmnElement="sid-toCollateral">
+        <omgdi:waypoint x="125.0" y="80.0"/>
+        <omgdi:waypoint x="125.0" y="40.0"/>
+        <omgdi:waypoint x="195.0" y="40.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-b562c40d-473a-41f8-b838-0f87ebcd703d" bpmnElement="sid-toMargin">
+        <omgdi:waypoint x="125.0" y="120.0"/>
+        <omgdi:waypoint x="125.0" y="165.0"/>
+        <omgdi:waypoint x="205.0" y="165.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-70d50a3b-e58c-4acd-aa44-57ffb1223f15" bpmnElement="sid-offboardingMaker">
+        <omgdc:Bounds x="425.00003" y="-45.0" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape-94c09e84-4b53-43db-8735-3db5990a4a07" bpmnElement="sid-dcb278f9-8b4b-4c52-9b4c-1b916ceb4b36">
+        <omgdc:Bounds x="340.0" y="80.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-f84538ab-597d-4456-9ea8-b0c89c943784" bpmnElement="sid-292d06e4-64b6-485e-bfd8-1fb3f56a35bc">
+        <omgdi:waypoint x="295.0" y="40.0"/>
+        <omgdi:waypoint x="360.0" y="40.0"/>
+        <omgdi:waypoint x="360.0" y="80.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-4200c2be-b211-4e6b-887a-19c1827fdf78" bpmnElement="sid-169f6a13-e696-4d4b-b9d7-639c146b92fe">
+        <omgdi:waypoint x="145.0" y="100.0"/>
+        <omgdi:waypoint x="340.0" y="100.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-8837a503-2cfa-461a-8d11-32bee7f7d67b" bpmnElement="sid-3c118bf6-7e90-41a9-8b91-e3ebe6593ed6">
+        <omgdi:waypoint x="305.0" y="165.0"/>
+        <omgdi:waypoint x="360.0" y="165.00002"/>
+        <omgdi:waypoint x="360.0" y="120.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-ec36c2aa-cb84-49a1-8718-6342ee05f2d5" bpmnElement="sid-ea9e8596-14e9-4dfd-ac2d-66aa71e96907">
+        <omgdi:waypoint x="380.0" y="100.0"/>
+        <omgdi:waypoint x="392.50006" y="99.99999"/>
+        <omgdi:waypoint x="392.50006" y="-100.0"/>
+        <omgdi:waypoint x="450.00006" y="-100.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-3c87add3-c11e-4ca6-b63b-da498bcbd35c" bpmnElement="sid-balanceResult">
+        <omgdc:Bounds x="455.00003" y="80.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-27cd8ab8-a485-44a8-83ba-9567ecf19645" bpmnElement="sid-cc2ec838-f997-4911-94a1-d8c7ee2726f7">
+        <omgdi:waypoint x="475.00003" y="35.0"/>
+        <omgdi:waypoint x="475.00003" y="80.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-861f6cd3-89f4-49a3-857b-963fdc5823ce" bpmnElement="sid-0f0f3a34-d58c-4425-875f-d375bb32e923">
+        <omgdc:Bounds x="560.0" y="79.999985" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-941a0837-e5bd-405e-8e56-6125079c1099" bpmnElement="sid-toCheckerPath">
+        <omgdi:waypoint x="495.00003" y="100.0"/>
+        <omgdi:waypoint x="560.0" y="99.999985"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-00d1c505-c746-4caf-91b6-68dcfb37dac6" bpmnElement="sid-waitTimer">
+        <omgdc:Bounds x="460.00003" y="155.0" width="30.0" height="30.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-823e5330-5b2c-40f2-8682-9abd0f073961" bpmnElement="sid-bcaf92e3-fff0-403e-8baa-46ac159b6cff">
+        <omgdi:waypoint x="475.00003" y="120.0"/>
+        <omgdi:waypoint x="475.00003" y="155.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-5373e5b4-c15b-4617-99af-3b4c05aa3233" bpmnElement="sid-offboardRetry">
+        <omgdc:Bounds x="425.00003" y="220.0" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-cbba52d7-6508-4703-a859-ada92e5f582a" bpmnElement="sid-78863adf-d900-4f00-bb1b-f67453234f34">
+        <omgdi:waypoint x="475.00003" y="185.0"/>
+        <omgdi:waypoint x="475.00003" y="220.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-cad91fe0-64f7-4a0d-baa0-23f681ac7933" bpmnElement="sid-retryResult">
+        <omgdc:Bounds x="455.00003" y="330.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-3127fc65-4205-4136-81d3-688f07ff55ed" bpmnElement="sid-ec8ccc35-eade-428f-a081-7589ee68ff1d">
+        <omgdi:waypoint x="475.00003" y="300.0"/>
+        <omgdi:waypoint x="475.00003" y="330.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-a5e7bff8-8a1a-405d-9c66-d9d28825769c" bpmnElement="sid-204fb498-3c65-4f1c-ad8e-5ccaec494751">
+        <omgdi:waypoint x="495.00003" y="350.0"/>
+        <omgdi:waypoint x="580.0001" y="350.0"/>
+        <omgdi:waypoint x="580.0" y="119.999985"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-1d87b527-1bb6-4aa2-8eb9-d56806c25b88" bpmnElement="sid-toRetryAfterRetry">
+        <omgdi:waypoint x="455.00003" y="350.0"/>
+        <omgdi:waypoint x="380.00003" y="350.0"/>
+        <omgdi:waypoint x="380.00003" y="170.00003"/>
+        <omgdi:waypoint x="460.00003" y="170.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-f8baecef-0f01-47fd-9da2-0132d5b80538" bpmnElement="sid-previousTaskCheck">
+        <omgdc:Bounds x="145.0" y="330.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-747f4b72-7db0-407f-8cc5-bc295519c948" bpmnElement="sid-toPreviousTaskDecider">
+        <omgdi:waypoint x="475.00003" y="370.0"/>
+        <omgdi:waypoint x="475.00006" y="410.0"/>
+        <omgdi:waypoint x="165.0" y="409.99997"/>
+        <omgdi:waypoint x="165.00002" y="370.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-8a60f179-1fbf-4fb2-a615-b5014db68dfd" bpmnElement="sid-0cd5a2fd-80cf-4bab-ac1e-1d39a8bc8083">
+        <omgdi:waypoint x="145.0" y="349.99997"/>
+        <omgdi:waypoint x="-10.0" y="349.99994"/>
+        <omgdi:waypoint x="-10.0" y="140.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-8ab5401f-73af-47c2-a9ef-b8d62d15dd59" bpmnElement="sid-e9221773-aef7-4eac-8016-16ad25f2e2bf">
+        <omgdi:waypoint x="185.0" y="350.0"/>
+        <omgdi:waypoint x="255.0" y="350.0"/>
+        <omgdi:waypoint x="255.0" y="205.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-741c712b-a234-40a6-8155-558ed5082c0f" bpmnElement="sid-10c16f3a-cff2-4fd9-a26c-5688df1fc964">
+        <omgdi:waypoint x="165.0" y="330.0"/>
+        <omgdi:waypoint x="165.0" y="65.0"/>
+        <omgdi:waypoint x="195.00002" y="65.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-ea7c25f3-e26f-458e-a3cc-d0ba65c82beb" bpmnElement="sid-offboardingChecker">
+        <omgdc:Bounds x="640.0" y="59.999992" width="100.0" height="80.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-05e25125-31d3-43fa-b7e3-164c3c2f9181" bpmnElement="sid-toOffboardingChecker">
+        <omgdi:waypoint x="600.0" y="99.999985"/>
+        <omgdi:waypoint x="615.0" y="99.999985"/>
+        <omgdi:waypoint x="625.0001" y="99.99998"/>
+        <omgdi:waypoint x="640.0" y="99.99999"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-1f9f82aa-2553-47d6-8f0f-49713f042ee7" bpmnElement="sid-end">
+        <omgdc:Bounds x="765.0" y="85.0" width="30.0" height="30.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-0f9107bc-821d-43da-a1f1-910f680cefba" bpmnElement="sid-1b1bb9cb-2376-4d52-9055-44f75e1f26f9">
+        <omgdi:waypoint x="740.0" y="99.99999"/>
+        <omgdi:waypoint x="765.0" y="100.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="shape-8a55458c-3000-47df-a9e6-7073f82618c8" bpmnElement="sid-makerRequiredCheck">
+        <omgdc:Bounds x="455.00006" y="-120.0" width="40.0" height="40.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge-17462444-5abf-4e85-8452-cfe942d275fb" bpmnElement="sid-3dd6c754-701e-412b-bb14-2f8b01f9e961">
+        <omgdi:waypoint x="495.00006" y="-100.0"/>
+        <omgdi:waypoint x="580.0" y="-100.0"/>
+        <omgdi:waypoint x="580.0" y="79.999985"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="edge-23992e3c-d625-468c-9acf-b5fb6e8f8691" bpmnElement="sid-023789c0-fffc-4ee9-aae1-b93b6d8b91c9">
+        <omgdi:waypoint x="475.00006" y="-80.0"/>
+        <omgdi:waypoint x="475.00003" y="-45.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>
